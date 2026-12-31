@@ -63,6 +63,9 @@ def _install_stubs():
             def __floordiv__(self, other):
                 return _FakeArray([int(a) // other for a in self._data], self.shape, self.dtype)
 
+            def __gt__(self, other):
+                return _FakeArray([1 if a > other else 0 for a in self._data], self.shape, "bool")
+
             def tolist(self):
                 if len(self.shape) == 2:
                     r, c = self.shape
@@ -78,6 +81,7 @@ def _install_stubs():
         np_stub.uint32 = "uint32"
         np_stub.isfinite = lambda x: math.isfinite(float(x))
         np_stub.prod = lambda s: math.prod(s) if len(s) else 1
+        np_stub.sum = lambda x: sum(x._data) if isinstance(x, _FakeArray) else sum(x)
         np_stub.mean = lambda xs: sum(xs) / len(xs)
         np_stub.arange = lambda n: _FakeArray(range(n), (n,), "int32")
         np_stub.minimum = lambda a, b: _FakeArray([min(x, b) for x in a._data], a.shape, a.dtype)
@@ -377,6 +381,24 @@ class TestOpenBind0TPU(unittest.TestCase):
                 f.write(_pack_record("s", "w__q_scale", "float32", (2,), sc_bytes))
             params = af3_tpu_pallas.load_openbind0_haiku_params(p_ok)
             self.assertEqual(params["s"]["w"].tolist(), [[1.0, 8.0], [3.0, 16.0]])
+
+    def test_compute_active_atom_subsets_keys(self):
+        # Upstream AF3 featurisation exports 'pred_dense_atom_mask' and 'ref_mask'
+        mask_1800 = [1] * 1800 + [0] * 200
+        self.assertEqual(
+            af3_tpu_pallas.compute_active_atom_subsets({"pred_dense_atom_mask": mask_1800}),
+            64,
+        )
+        self.assertEqual(
+            af3_tpu_pallas.compute_active_atom_subsets({"ref_mask": [1] * 5400}),
+            176,
+        )
+        self.assertEqual(
+            af3_tpu_pallas.compute_active_atom_subsets({"atom_mask": [1] * 100}),
+            16,
+        )
+        self.assertIsNone(af3_tpu_pallas.compute_active_atom_subsets({"pred_dense_atom_mask": [0, 0]}))
+        self.assertIsNone(af3_tpu_pallas.compute_active_atom_subsets({}))
 
 
 if __name__ == "__main__":

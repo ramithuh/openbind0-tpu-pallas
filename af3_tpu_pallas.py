@@ -65,7 +65,12 @@ def set_active_atom_subsets(n_subsets: int | None):
 
 def compute_active_atom_subsets(batch_np: dict) -> int | None:
     """Compute a bit-exact active atom subset count (mult of 16, +4-subset margin) from batch_np."""
-    mask = batch_np.get("atom_mask")
+    mask = None
+    for key in ("pred_dense_atom_mask", "ref_mask", "atom_mask"):
+        val = batch_np.get(key)
+        if val is not None:
+            mask = val
+            break
     if mask is None:
         return None
     n_real_atoms = int(np.sum(np.asarray(mask) > 0))
