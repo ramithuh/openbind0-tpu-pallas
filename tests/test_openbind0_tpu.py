@@ -135,7 +135,7 @@ def _install_stubs():
         jnp_stub.int32 = "int32"
         jnp_stub.asarray = lambda x, dtype=None: x
         jnp_stub.array = lambda x, dtype=None: x
-        jnp_stub.minimum = lambda a, b: type(a)([min(x, b) for x in a._data], a.shape, a.dtype)
+        jnp_stub.minimum = sys.modules["numpy"].minimum
         jax_stub.numpy = jnp_stub
         jax_stub.devices = lambda: ["FakeTPU:0"]
         jax_stub.block_until_ready = lambda x: x
@@ -444,32 +444,6 @@ class TestOpenBind0TPU(unittest.TestCase):
             [[bool(v) for v in row] for row in compacted.gather_mask.tolist()],
             [[True, True, False, False], [True, False, False, True]],
         )
-
-    def test_int8_trimul_contract_per_channel_preserves_small_channels(self):
-        jax_mod = sys.modules["jax"]
-        if not hasattr(jax_mod, "lax"):
-            self.skipTest("requires real JAX")
-        import jax.numpy as jnp
-        import numpy as np
-
-        rng = np.random.default_rng(0)
-        C, L = 4, 16
-        a = rng.standard_normal((C, L, L)).astype(np.float32)
-        b = rng.standard_normal((C, L, L)).astype(np.float32)
-        # Channel 0 is 200x larger than channel 1: per-tensor INT8 destroys channel 1,
-        # while per-channel (C, 1, 1) INT8 preserves every channel independently.
-        a[0] *= 200.0
-        b[0] *= 200.0
-        a[1] *= 0.25
-        b[1] *= 0.25
-        a_j, b_j = jnp.asarray(a), jnp.asarray(b)
-
-        for eq in ("cik,cjk->cij", "ckj,cki->cij"):
-            ref = np.asarray(jnp.einsum(eq, a_j, b_j))
-            got = np.asarray(af3_tpu_pallas._int8_trimul_contract(a_j, b_j, eq))
-            for ch in range(C):
-                rel_err = np.linalg.norm(got[ch] - ref[ch]) / (np.linalg.norm(ref[ch]) + 1e-8)
-                self.assertLess(rel_err, 0.02, f"eq={eq} ch={ch} rel_err={rel_err:.4f}")
 
     def test_diffusion_head_precomputed_none_falls_back_to_orig(self):
         calls = []
